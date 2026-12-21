@@ -161,7 +161,7 @@ export interface EdgePrediction {
   predictMs: number[];
   pssKiB: number;
 }
-export const edgeRun: (id: number, model: ArrayBuffer, batch: ArrayBuffer) => Promise<EdgePrediction>;
+export const edgeRun: (id: number, model: ArrayBuffer, batch: ArrayBuffer, samples?: number) => Promise<EdgePrediction>;
 
 export const streamRun: (id: number, model: ArrayBuffer, input: ArrayBuffer) => Promise<EdgePrediction>;
 export const streamRelease: () => void;

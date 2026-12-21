@@ -153,7 +153,7 @@ struct Index {
   @State trialBusy: boolean = false;
   @State trialText: string = '';
   @State showLabels: boolean = false;
-  private async runTrial(read: boolean): Promise<void> {
+  private async runTrial(read: boolean, benchmark: boolean = false): Promise<void> {
     if (this.trialBusy || this.finding || this.finder.running()) return;
     const frame = this.preview.trialSnapshot();
     if (!frame) { this.trialText = '请连接 CS30 并等待新彩色帧'; return; }
@@ -162,6 +162,7 @@ struct Index {
     this.trialText = '正在识别当前帧';
     try {
       const trial = new Trial(this.context());
+      trial.benchmark = benchmark;
       const start = Date.now();
       const result = await trial.snapshot(frame,this.commandText,read);
       const report = result + '\n单帧总耗时 ' + (Date.now()-start) + ' ms\n' + trial.metrics.join('\n');
@@ -653,6 +654,8 @@ struct Index {
         Row({ space: 8 }) {
           Button('单帧找物').enabled(!this.trialBusy && !this.finding).onClick(() => { this.runTrial(false); })
           Button('读面板').enabled(!this.trialBusy && !this.finding).onClick(() => { this.runTrial(true); })
+          Button('寻物跑分').enabled(!this.trialBusy && !this.finding).onClick(() => { this.runTrial(false,true); })
+          Button('OCR 跑分').enabled(!this.trialBusy && !this.finding).onClick(() => { this.runTrial(true,true); })
           Button('词表').onClick(() => { this.showLabels = !this.showLabels; })
         }
         Row({ space: 8 }) {

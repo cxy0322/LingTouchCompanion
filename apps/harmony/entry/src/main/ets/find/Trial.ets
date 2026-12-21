@@ -23,6 +23,7 @@ export class Trial {
   box: TargetBox | undefined = undefined;
   width: number = 0;
   height: number = 0;
+  benchmark: boolean = false;
   streaming: boolean = false;
   cancelled: boolean = false;
   private resident: string = '';
@@ -40,11 +41,20 @@ export class Trial {
         raw.buffer as ArrayBuffer : raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
     }
     if (this.cancelled) throw new Error('寻物已结束');
-    const result = keep ? await core.streamRun(id, bytes, input.buffer as ArrayBuffer) :
-      await core.edgeRun(id, bytes, input.buffer as ArrayBuffer);
+    const modelId = useM ? 4 : id;
+    const batch = input.buffer as ArrayBuffer;
+    const result = keep ? await core.streamRun(modelId, bytes, batch) :
+      (this.benchmark ? await core.edgeRun(modelId, bytes, batch, 25) : await core.edgeRun(modelId, bytes, batch));
     if (keep) this.resident = file;
     const pss = result.pssKiB > 0 ? (result.pssKiB / 1024).toFixed(1) + ' MiB' : '不可读';
-    const times = result.predictMs.map((ms: number) => ms.toFixed(1)).join(' / ');
+    let times = result.predictMs.map((ms: number) => ms.toFixed(1)).join(' / ');
+    if (this.benchmark) {
+      const sorted = result.predictMs.slice().sort((a: number, b: number) => a - b);
+      const p50 = sorted[Math.ceil(sorted.length * 0.50) - 1];
+      const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+      times = 'P50 ' + p50.toFixed(1) + ' ms，P95 ' + p95.toFixed(1) +
+        ' ms（预热 3 次，有效 ' + sorted.length + ' 次）\n原始耗时 ' + times;
+    }
     this.metrics.push((id === 1 ? (useM ? 'World M · ' : 'World S · ') : '') + file + ' 加载 ' + result.loadMs.toFixed(1) +
       ' ms，逐次推理 ' + times + ' ms，进程 PSS ' + pss);
     return new Float32Array(result.data);

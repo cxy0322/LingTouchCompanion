@@ -158,6 +158,7 @@ struct Job {
   napi_async_work work{};
   napi_deferred promise{};
   uint32_t id=0;
+  uint32_t samples=0;
   double loadMs=0, pssKiB=-1;
   std::vector<double> times;
   std::vector<uint8_t> raw,input,output;
@@ -185,12 +186,20 @@ void Execute(napi_env, void* ptr) {
   Batch batch(1);
   batch[0].shape=s.input;
   batch[0].name=j.id<2?"images":"x";
+  if (j.samples) {
+    batch[0].data.assign(j.input.begin(), j.input.begin() + step);
+    for (uint32_t i = 0; i < j.samples + 3; ++i) {
+      auto result = backend.run(batch);
+      if (!result) { j.error = result.error(); return; }
+      if (i >= 3) j.times.push_back(backend.predictMs);
+    }
+  }
   for (size_t offset=0;offset<j.input.size();offset+=step) {
     auto src=j.input.data()+offset;
     batch[0].data.assign(src,src+step);
     auto r=backend.run(batch);
     if (!r) { j.error=r.error(); return; }
-    j.times.push_back(backend.predictMs);
+    if (!j.samples) j.times.push_back(backend.predictMs);
     const auto& data=r.value()[0].data;
     j.output.insert(j.output.end(),data.begin(),data.end());
   }
@@ -230,15 +239,19 @@ void Complete(napi_env env,napi_status status,void* ptr) {
 static napi_value queuePrediction(napi_env env,napi_callback_info info,bool stream) {
   void* data=nullptr;
   auto j=std::make_unique<Job>();
-  napi_value args[3],promise,label;
-  size_t count=3;
-  bool ok=napi_get_cb_info(env,info,&count,args,nullptr,&data)==napi_ok && count==3
-      && napi_get_value_uint32(env,args[0],&j->id)==napi_ok && j->id<4;
+  napi_value args[4],promise,label;
+  size_t count=4;
+  bool ok=napi_get_cb_info(env,info,&count,args,nullptr,&data)==napi_ok && (count==3 || (!stream && count==4))
+      && napi_get_value_uint32(env,args[0],&j->id)==napi_ok && j->id<5;
+  if (ok && count == 4) {
+    ok = napi_get_value_uint32(env,args[3],&j->samples)==napi_ok &&
+         j->samples>=20 && j->samples<=100;
+  }
   for (int i=1;ok && i<=2;++i) {
     void* buf=nullptr;
     size_t len=0;
     ok=napi_get_arraybuffer_info(env,args[i],&buf,&len)==napi_ok && buf && len && len<=64*1024*1024;
-    if (stream && i==1 && len==0 && j->id<2 && data && *static_cast<Slot*>(data)) {
+    if (stream && i==1 && len==0 && (j->id<2 || j->id==4) && data && *static_cast<Slot*>(data)) {
       j->detector=*static_cast<Slot*>(data);
       ok=j->detector->id==j->id;
       continue;
@@ -249,7 +262,7 @@ static napi_value queuePrediction(napi_env env,napi_callback_info info,bool stre
     }
   }
   if (stream && ok) {
-    ok=data && j->id<2;
+    ok=data && (j->id<2 || j->id==4);
     if (ok && !j->detector) {
       j->detector=std::make_shared<Detector>(j->id,j->raw);
       *static_cast<Slot*>(data)=j->detector;
