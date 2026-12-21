@@ -4,6 +4,9 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <filesystem>
+#include <algorithm>
+#include "edge_backend.h"
 #include <memory>
 #include <mutex>
 #ifdef EDGE_HOST_TEST
@@ -46,7 +49,8 @@ const Spec specs[] = {
   {"coco.ms",{1,480,640,3},{1,84,6300}},
   {"world14.ms",{1,3,640,640},{1,18,8400}},
   {"det.ms",{1,3,640,640},{1,1,640,640}},
-  {"fixed.ms",{1,3,48,320},{1,40,6906}}
+  {"fixed.ms",{1,3,48,320},{1,40,6906}},
+  {"world14m.ms",{1,3,640,640},{1,18,8400}}
 };
 
 bool matches(API(TensorHandle) t, const std::vector<int64_t>& dims) {
@@ -61,31 +65,54 @@ bool matches(API(TensorHandle) t, const std::vector<int64_t>& dims) {
 // One job owns the rawfile and model for the entire batch of text crops.
 class Lite final : public InferenceBackend {
  public:
-  Lite(const Spec& s, const std::vector<uint8_t>& raw) : spec(s), bytes(raw) {}
+  Lite() = default;
+  Lite(const Spec& s, const std::vector<uint8_t>& raw) : spec(&s), rawfile(&raw) {}
   ~Lite() override {
     if (model) API(ModelDestroy)(&model);
     if (context) API(ContextDestroy)(&context);
   }
   std::string name() const override { return "mindspore-lite"; }
   Status load(const std::string& path, const InferenceOptions& opts) override {
-    if (path != spec.file || bytes.empty() || model) return Status::failure("invalid model");
+    if (model) return Status::failure("model already initialized");
+    if (rawfile) {
+      if (path != spec->file || rawfile->empty()) return Status::failure("invalid rawfile model");
+    } else {
+      const std::filesystem::path file(path);
+      if (!file.is_absolute()) return Status::failure("expected absolute model path");
+      const auto name = file.filename().string();
+      const auto entry = std::find_if(std::begin(specs), std::end(specs),
+                                     [&](const Spec& candidate) { return name == candidate.file; });
+      if (entry == std::end(specs)) return Status::failure("unsupported Lite model: " + name);
+      std::ifstream source(file, std::ios::binary | std::ios::ate);
+      const auto size = source.tellg();
+      if (size <= 0 || size > 64 * 1024 * 1024) return Status::failure("invalid model file: " + path);
+      file_bytes.resize(static_cast<size_t>(size));
+      source.seekg(0);
+      if (!source.read(reinterpret_cast<char*>(file_bytes.data()), size)) {
+        return Status::failure("cannot read model file: " + path);
+      }
+      spec = entry;
+    }
+    const auto& bytes = rawfile ? *rawfile : file_bytes;
     context = API(ContextCreate)();
     model = API(ModelCreate)();
     if (!model || !context) return Status::failure("Lite init");
     auto cpu = API(DeviceInfoCreate)(CPU);
     if (!cpu) return Status::failure("Lite CPU");
-    API(ContextSetThreadNum)(context,opts.threads);
+    API(ContextSetThreadNum)(context,opts.threads > 0 ? opts.threads : 2);
     API(ContextAddDeviceInfo)(context,cpu);
     auto rc = API(ModelBuild)(model,bytes.data(),bytes.size(),MINDIR,context);
     context = nullptr;  // ModelBuild takes ownership of the Lite context.
     if (rc != 0) return Status::failure(path+" build "+std::to_string(rc));
+    ready = true;
     return Status::success();
   }
   double predictMs = 0;
   Prediction run(const Batch& inputs) override {
+    if (!ready) return Prediction::failure("Lite model is not loaded");
     auto in = API(ModelGetInputs)(model);
-    if (inputs.size()!=1 || in.handle_num!=1 || !matches(in.handle_list[0],spec.input)
-        || inputs[0].shape!=spec.input || inputs[0].type!=TensorType::kFloat32
+    if (inputs.size()!=1 || in.handle_num!=1 || !matches(in.handle_list[0],spec->input)
+        || inputs[0].shape!=spec->input || inputs[0].type!=TensorType::kFloat32
         || inputs[0].data.size()!=API(TensorGetDataSize)(in.handle_list[0]))
       return Prediction::failure("input mismatch");
     auto dst = API(TensorGetMutableData)(in.handle_list[0]);
@@ -96,19 +123,21 @@ class Lite final : public InferenceBackend {
     const auto status = API(ModelPredict)(model,in,&out,nullptr,nullptr);
     predictMs = elapsed(start);
     if (status!=0 || out.handle_num!=1
-        || !matches(out.handle_list[0],spec.output)) return Prediction::failure("prediction or output shape");
+        || !matches(out.handle_list[0],spec->output)) return Prediction::failure("prediction or output shape");
     auto t = out.handle_list[0];
     auto data = static_cast<const uint8_t*>(API(TensorGetData)(t));
     if (!data) return Prediction::failure("empty output");
     Batch result(1);
-    result[0].shape=spec.output;
+    result[0].shape=spec->output;
     result[0].name=API(TensorGetName)(t);
     result[0].data.assign(data,data+API(TensorGetDataSize)(t));
     return Prediction::success(std::move(result));
   }
  private:
-  const Spec& spec;
-  const std::vector<uint8_t>& bytes;
+  const Spec* spec = nullptr;
+  const std::vector<uint8_t>* rawfile = nullptr;
+  std::vector<uint8_t> file_bytes;
+  bool ready = false;
   API(ModelHandle) model=nullptr;
   API(ContextHandle) context=nullptr;
 };
@@ -236,6 +265,10 @@ static napi_value queuePrediction(napi_env env,napi_callback_info info,bool stre
   }
   j.release();
   return promise;
+}
+
+std::unique_ptr<lingtouch::InferenceBackend> make_harmony_lite_backend() {
+  return std::make_unique<Lite>();
 }
 
 napi_value EdgeRun(napi_env e,napi_callback_info i){return queuePrediction(e,i,false);}
