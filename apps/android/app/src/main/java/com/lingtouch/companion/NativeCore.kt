@@ -22,6 +22,7 @@ object NativeCore {
     @JvmStatic external fun nativeCameraCode(handle: Long): Int
     @JvmStatic external fun nativeCameraEpoch(handle: Long): Long
     @JvmStatic external fun nativeCameraPreview(handle: Long, afterFrameId: Long, channels: Int): CameraPreviewFrame?
+    @JvmStatic external fun nativeFindTick(handle: Long, runtime: FindRuntime, modelDir: String): String?
     @JvmStatic external fun nativeCameraMetrics(handle: Long): String
 
     @JvmStatic external fun nativeGridJson(handle: Long): String

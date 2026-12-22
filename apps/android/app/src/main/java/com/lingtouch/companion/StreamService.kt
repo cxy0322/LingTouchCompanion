@@ -102,6 +102,7 @@ class StreamService : Service(), HandleLink.Listener {
     @Volatile private var connection: UsbDeviceConnection? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var foreground = false
+    private val findRuntime = FindRuntime()
     private val cameraWorker = Executors.newSingleThreadScheduledExecutor()
     // Owned by the camera worker after onCreate. UI handle is cleared early on
     // destroy; in-flight work must keep using this handle until native teardown.
@@ -387,6 +388,7 @@ class StreamService : Service(), HandleLink.Listener {
 
     private fun closeCameraOnWorker(): String? {
         val error = if (cameraHandle != 0L) NativeCore.nativeCloseCamera(cameraHandle) else null
+        findRuntime.close()
         // The native transport calls usbCloseFd only after real callback drain.
         if (!recording) releaseWakeLock()
         cameraStatus = error ?: "未连接"
@@ -425,6 +427,8 @@ class StreamService : Service(), HandleLink.Listener {
                 } else if (NativeCore.nativeCameraStreaming(activeHandle)) {
                     if (healthySince == 0L) healthySince = now
                     if (now - healthySince >= 10000) retryCount = 0
+                    NativeCore.nativeFindTick(activeHandle, findRuntime, filesDir.resolve("find-models").absolutePath)
+                        ?.let { lastLog = it }
                     return
                 } else {
                     return
@@ -587,6 +591,7 @@ class StreamService : Service(), HandleLink.Listener {
         voice.close { cameraWorker.execute {
             if (closingHandle != 0L) {
                 NativeCore.nativeCloseCamera(closingHandle)
+                findRuntime.close()
                 NativeCore.nativeDestroy(closingHandle)
             }
             cameraHandle = 0L
