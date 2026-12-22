@@ -1,5 +1,5 @@
 #pragma once
-#include "find_range.h"
+#include "lingtouch/find_range.h"
 #include <mutex>
 namespace lingtouch::finding {
 // CameraWorker and UI run in separate N-API environments. Keep exactly one

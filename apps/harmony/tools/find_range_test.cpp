@@ -1,4 +1,4 @@
-#include "find_range.h"
+#include "lingtouch/find_range.h"
 #include <cassert>
 #include <iostream>
 using namespace lingtouch;

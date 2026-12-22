@@ -35,6 +35,7 @@ namespace {
 std::mutex g_mutex;
 std::shared_ptr<Engine> g_engine;
 std::shared_ptr<Interaction> g_interaction;
+double g_find_within_reach_m = 0;
 ImuInput g_imu;
 std::shared_ptr<DebugRecording> g_recording=std::make_shared<DebugRecording>();
 std::string g_last_error;
@@ -82,11 +83,14 @@ bool get_args(napi_env env, napi_callback_info info, size_t expected, napi_value
 
 bool get_double(napi_env env, napi_value v, double* out) { return napi_get_value_double(env, v, out) == napi_ok; }
 napi_value FindTake(napi_env e,napi_callback_info) {
-  if(!g_interaction || !g_engine)return undefined(e);
-  auto state=g_interaction->state();
+  std::shared_ptr<Interaction> interaction;
+  std::shared_ptr<Engine> current_engine;
+  { std::lock_guard<std::mutex> lock(g_mutex); interaction = g_interaction; current_engine = g_engine; }
+  if(!interaction || !current_engine)return undefined(e);
+  auto state=interaction->state();
   if(state.mode!=ViewMode::kFind)return undefined(e);
   auto& q=finding::frames();
-  auto grid=g_engine->latest_grid();
+  auto grid=current_engine->latest_grid();
   std::lock_guard<std::mutex> lock(q.mutex);
   if(q.active)return undefined(e);
   if(!q.pending || monotonic_now_ns()-q.pending->depth.capture_time_ns>500000000){
@@ -106,25 +110,30 @@ napi_value FindTake(napi_env e,napi_callback_info) {
   return v;
 }
 napi_value FindReset(napi_env e,napi_callback_info){
+  std::shared_ptr<Interaction> interaction;
+  { std::lock_guard<std::mutex> lock(g_mutex); interaction = g_interaction; }
   finding::frames().clear();
-  if(g_interaction){
-    auto s=g_interaction->state();
+  if(interaction){
+    auto s=interaction->state();
     if(s.mode==ViewMode::kFind){
       FindUpdate u;u.target=s.find_target;u.capture_time_ns=monotonic_now_ns();
-      g_interaction->find(u);
+      interaction->find(u);
     }
   }
   return undefined(e);
 }
 napi_value FindFinish(napi_env e,napi_callback_info info){
-  if(!g_interaction)return str(e,"已失效");
+  std::shared_ptr<Interaction> interaction;
+  double within_reach_m;
+  { std::lock_guard<std::mutex> lock(g_mutex); interaction = g_interaction; within_reach_m = g_find_within_reach_m; }
+  if(!interaction)return str(e,"已失效");
   napi_value a[6];double v[6]{};
   if(!get_args(e,info,6,a))return nullptr;
   for(int i=0;i<6;i++)if(!get_double(e,a[i],&v[i]) || !std::isfinite(v[i])){
     napi_throw_type_error(e,nullptr,"无效检测框");return nullptr;
   }
   auto& q=finding::frames();
-  auto state=g_interaction->state();
+  auto state=interaction->state();
   std::lock_guard<std::mutex> lock(q.mutex);
   auto f=std::move(q.active);
   if(!f || state.mode!=ViewMode::kFind || q.target!=state.find_target)return str(e,"已失效");
@@ -137,16 +146,16 @@ napi_value FindFinish(napi_env e,napi_callback_info info){
   bool stale=age<0 || age>1500000000LL;
   bool dimensions=f->color->resolution.width==v[4] && f->color->resolution.height==v[5];
   if(stale || !dimensions || !finding::sample(*f,box,p)){
-    g_interaction->find(u);
+    interaction->find(u);
     return str(e,stale?"已超时":(!dimensions?"彩色尺寸不匹配":(v[2]>0?"深度不可靠":"")));
   }
   double range=std::hypot(std::hypot(p.x,p.y),p.z)*0.001;
   bool horizontal=finding::horizontal(p,q.ground,u);
-  u.within_reach=range<=0.8;
-  u.seen=horizontal || u.within_reach;
+  u.within_reach = horizontal && u.distance_m <= within_reach_m;
+  u.seen = horizontal;
   int col=int(box.x*kGridCols),row=int(box.y*kGridRows);
   if(u.within_reach)u.close_view[row*kGridCols+col]=Dot::kRaised;
-  g_interaction->find(u);
+  interaction->find(u);
   std::string report="框中心区域约 "+std::to_string(std::lround(range*100))+" cm";
   if(horizontal)report+=" · 水平偏角 "+std::to_string(std::lround(u.bearing_deg))+"°";
   if(u.within_reach)report+=" · 近距点位 第"+std::to_string(row+1)+"行 第"+std::to_string(col+1)+"列";
@@ -171,6 +180,7 @@ napi_value Init(napi_env env, napi_callback_info) {
   if (!config) return str(env, "默认参数有误：" + config.error());
   g_engine = std::make_shared<Engine>(config.value());
   g_interaction = std::make_shared<Interaction>(config.value());
+  g_find_within_reach_m = config.value().find.within_reach_m;
   return str(env, "");
 }
 
