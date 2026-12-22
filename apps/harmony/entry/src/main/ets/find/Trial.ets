@@ -1,5 +1,5 @@
 import nativeEntry from 'libentry.so';
-import { NativeEntry } from '../../cpp/types/libentry/index';
+import { EdgePrediction, NativeEntry } from '../../cpp/types/libentry/index';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
@@ -46,15 +46,15 @@ export class Trial {
     if (this.cancelled) throw new Error('寻物已结束');
     const modelId = useM ? 4 : id;
     const batch = input.buffer as ArrayBuffer;
-    const result = keep ? await core.streamRun(modelId, bytes, batch) :
+    const result: EdgePrediction = keep ? await core.streamRun(modelId, bytes, batch) :
       (this.benchmark ? await core.edgeRun(modelId, bytes, batch, 25) : await core.edgeRun(modelId, bytes, batch));
     if (keep) this.resident = file;
     const pss = result.pssKiB > 0 ? (result.pssKiB / 1024).toFixed(1) + ' MiB' : '不可读';
-    let times = result.predictMs.map((ms: number) => ms.toFixed(1)).join(' / ');
+    let times: string = result.predictMs.map((ms: number) => ms.toFixed(1)).join(' / ');
     if (this.benchmark) {
-      const sorted = result.predictMs.slice().sort((a: number, b: number) => a - b);
-      const p50 = sorted[Math.ceil(sorted.length * 0.50) - 1];
-      const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+      const sorted: number[] = result.predictMs.slice().sort((a: number, b: number) => a - b);
+      const p50: number = sorted[Math.ceil(sorted.length * 0.50) - 1];
+      const p95: number = sorted[Math.ceil(sorted.length * 0.95) - 1];
       times = 'P50 ' + p50.toFixed(1) + ' ms，P95 ' + p95.toFixed(1) +
         ' ms（预热 3 次，有效 ' + sorted.length + ' 次）\n原始耗时 ' + times;
     }

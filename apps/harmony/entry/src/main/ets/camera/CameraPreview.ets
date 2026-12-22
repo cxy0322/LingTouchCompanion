@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit';
-import { CameraPreviewFrame, CameraState } from '../../cpp/types/libentry/index';
+import { CameraDepthDiagnostics, CameraPreviewFrame, CameraState } from '../../cpp/types/libentry/index';
 
 export interface PreviewSource {
   cameraStatus(): CameraState;
@@ -373,7 +373,7 @@ export class CameraPreview {
 
   private async checkDepthPixels(lane: PreviewLane, map: image.PixelMap, frame: CameraPreviewFrame,
     generation: number): Promise<void> {
-    const stats = frame.depthDiagnostics;
+    const stats: CameraDepthDiagnostics | undefined = frame.depthDiagnostics;
     if (stats === undefined) return;
     if (lane !== this.depth || lane.timedOut || !this.valid(generation, frame.epoch)) return;
     this.depthDataText = `深度样本帧 ${frame.frameId}：采集深度 ${stats.minNonZeroMm}～${stats.maxMm} mm，` +

@@ -148,7 +148,7 @@ export class WitImuLink {
         this.disconnect('设备没有 FFE5/FFE4 通知特征');
         return;
       }
-      const error = core.startImu();
+      const error: string = core.startImu();
       if (error) {
         this.disconnect(error);
         return;

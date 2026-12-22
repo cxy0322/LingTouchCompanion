@@ -301,7 +301,7 @@ struct Index {
     };
     callbacks.isFrameCurrent = (queued: Uint8Array): boolean => {
       if (this.policy === POLICY_UNSET) return false;
-      const encoded = core.encodeLatestPcb12(this.policy);
+      const encoded: ArrayBuffer | undefined = core.encodeLatestPcb12(this.policy);
       if (encoded === undefined) return false;
       const latest = new Uint8Array(encoded);
       if (latest.length !== queued.length) return false;
@@ -385,7 +385,7 @@ struct Index {
     if (this.policy === POLICY_UNSET) {
       return '状态 2 的触点表示还没选（平或凸），不能发帧';
     }
-    const frame = core.encodeLatestPcb12(this.policy);  // 新板 10 字节，出行图按 C4-AI 决赛版拼帧
+    const frame: ArrayBuffer | undefined = core.encodeLatestPcb12(this.policy);  // 新板 10 字节，出行图按 C4-AI 决赛版拼帧
     if (frame === undefined) {
       const err = core.lastError();
       if (this.continuous) {
@@ -410,9 +410,9 @@ struct Index {
     this.recordingError = '';
     const directory = enabled ? `${this.context().filesDir}/recordings/session_${Date.now()}_${++this.recordingSequence}` : '';
     try {
-      const pending = core.recordingTask(enabled ? 'start' : 'stop', directory, this.recordingNote);
+      const pending: Promise<string> = core.recordingTask(enabled ? 'start' : 'stop', directory, this.recordingNote);
       this.recordingPending = pending;
-      const error = await pending;
+      const error: string = await pending;
       if (this.recordingAlive) {
         this.recordingError = error;
         if (enabled && error === '') this.recordingPath = directory;
@@ -436,14 +436,14 @@ struct Index {
       try { await pending; } catch (e) { console.warn('等待录制操作：' + (e as Error).message); }
     }
     if ((JSON.parse(core.recordingStats()) as RecordingStats).active) {
-      const error = await core.recordingTask('stop', '', '');
+      const error: string = await core.recordingTask('stop', '', '');
       if (error !== '') console.error('关闭调试录制失败：' + error);
     }
   }
 
   private beginRotationLog(): void {
     const path = this.context().filesDir + '/rotation-' + Date.now() + '.jsonl';
-    const error = core.startRotationLog(path);
+    const error: string = core.startRotationLog(path);
     if (error) {
       this.rotationMessage = error;
       return;
@@ -455,7 +455,7 @@ struct Index {
 
   private finishRotationLog(): void {
     if (!this.rotationRecording) return;
-    const error = core.stopRotationLog();
+    const error: string = core.stopRotationLog();
     this.rotationRecording = false;
     if (!error) this.rotationFile = this.activeLog;
     this.rotationMessage = error || '记录已结束，可以导出';

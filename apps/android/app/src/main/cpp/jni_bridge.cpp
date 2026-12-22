@@ -19,6 +19,7 @@
 #include "../../../../../common/rotation_session.h"
 #include "lingtouch/config.h"
 #include "lingtouch/engine.h"
+#include "lingtouch/modules.h"
 #include "android_usb_transport.h"
 #include "cs30_sensor_adapter.h"
 #include "lingtouch/perception/pipeline.h"
