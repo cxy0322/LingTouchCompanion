@@ -1,9 +1,12 @@
 import { worker, MessageEvents } from '@kit.ArkTS';
-import core, { CameraState } from 'libentry.so';
+import nativeEntry from 'libentry.so';
+import { NativeEntry, CameraState } from '../../cpp/types/libentry/index';
 import { Cs30UsbController } from '../usb/Cs30UsbController';
 import { CameraRequest, CameraReply, CameraSnapshot, emptyCapture,
   validCameraRequest, cameraErrorText, CameraCode, CameraControlResult, isCameraControl,
   CameraEngineStats, CameraGridDiagnostics } from '../usb/CameraMessages';
+
+const core: NativeEntry = nativeEntry as NativeEntry;
 
 // Only this environment owns the camera API and system pipe. The UI uses the
 // same native Engine for BLE/grid operations but does not open a second camera.

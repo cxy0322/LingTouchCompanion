@@ -1,7 +1,10 @@
 /** FD authorization bridge. All camera control and streaming stay in C++. */
 import { usbManager, BusinessError } from '@kit.BasicServicesKit';
-import core, { CameraUsbCommand, CameraUsbDevice, CameraResult } from 'libentry.so';
+import nativeEntry from 'libentry.so';
+import { NativeEntry, CameraUsbCommand, CameraUsbDevice, CameraResult } from '../../cpp/types/libentry/index';
 import { CameraCode, UsbOperation, cameraErrorText } from './CameraMessages';
+
+const core: NativeEntry = nativeEntry as NativeEntry;
 
 const OK = 0;
 const DISCONNECTED = 8;

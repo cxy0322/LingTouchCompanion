@@ -5,7 +5,8 @@ import { Trial, COCO, WORLD } from '../find/Trial';
  * 界面不放假数据：没连设备显示「未连接」，拿不到的值不显示。
  */
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
-import core, { InteractionState, RecordingStats } from 'libentry.so';
+import nativeEntry from 'libentry.so';
+import { NativeEntry, InteractionState, RecordingStats } from '../../cpp/types/libentry/index';
 import { VoiceController } from '../common/VoiceController';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { cs30Usb } from '../usb/Cs30Usb';
@@ -19,6 +20,8 @@ import { PreviewSurface, PreviewView, PreviewTile } from '../camera/PreviewSurfa
 import { FrameCallback } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { HeightGridView } from '../components/HeightGridView';
+
+const core: NativeEntry = nativeEntry as NativeEntry;
 
 interface RotationAngles {
   yaw_right_deg: number;

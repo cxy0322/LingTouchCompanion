@@ -4,7 +4,10 @@ import { audio } from '@kit.AudioKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import core, { InteractionState } from 'libentry.so';
+import nativeEntry from 'libentry.so';
+import { NativeEntry, InteractionState } from '../../cpp/types/libentry/index';
+
+const core: NativeEntry = nativeEntry as NativeEntry;
 
 interface ModelFile { path: string; bytes: number; sha256: string; }
 interface ModelManifest { files: ModelFile[]; sherpa_version: string; }

@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit';
-import { CameraPreviewFrame, CameraState } from 'libentry.so';
+import { CameraPreviewFrame, CameraState } from '../../cpp/types/libentry/index';
 
 export interface PreviewSource {
   cameraStatus(): CameraState;

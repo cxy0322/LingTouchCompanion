@@ -1,6 +1,9 @@
-import core, { CameraState } from 'libentry.so';
+import nativeEntry from 'libentry.so';
+import { NativeEntry, CameraState } from '../../cpp/types/libentry/index';
 import { common } from '@kit.AbilityKit';
 import { Trial, TargetBox } from './Trial';
+
+const core: NativeEntry = nativeEntry as NativeEntry;
 
 // Require spatial agreement on two different captures. A miss clears immediately.
 export function agrees(a: TargetBox, b: TargetBox): boolean {

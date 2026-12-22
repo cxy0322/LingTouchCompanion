@@ -1,5 +1,8 @@
 import { ble, constant } from '@kit.ConnectivityKit';
-import core from 'libentry.so';
+import nativeEntry from 'libentry.so';
+import { NativeEntry } from '../../cpp/types/libentry/index';
+
+const core: NativeEntry = nativeEntry as NativeEntry;
 
 const SERVICE_UUID = '0000ffe5-0000-1000-8000-00805f9a34fb';
 const NOTIFY_UUID = '0000ffe4-0000-1000-8000-00805f9a34fb';
