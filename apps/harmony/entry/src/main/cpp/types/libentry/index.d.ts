@@ -166,7 +166,7 @@ export const edgeRun: (id: number, model: ArrayBuffer, batch: ArrayBuffer, sampl
 export const streamRun: (id: number, model: ArrayBuffer, input: ArrayBuffer) => Promise<EdgePrediction>;
 export const streamRelease: () => void;
 export const findTake: () => ArrayBuffer | undefined;
-export const findFinish: (x: number, y: number, w: number, h: number, width: number, height: number) => string;
+export const findProcess: (rgba: ArrayBuffer, width: number, height: number, directory: string) => Promise<string>;
 export const findReset: () => void;
 
 // The native loader exposes the N-API exports as the default module object.
@@ -220,7 +220,7 @@ export interface NativeEntry {
   streamRun: (id: number, model: ArrayBuffer, input: ArrayBuffer) => Promise<EdgePrediction>;
   streamRelease: () => void;
   findTake: () => ArrayBuffer | undefined;
-  findFinish: (x: number, y: number, w: number, h: number, width: number, height: number) => string;
+  findProcess: (rgba: ArrayBuffer, width: number, height: number, directory: string) => Promise<string>;
   findReset: () => void;
 }
 

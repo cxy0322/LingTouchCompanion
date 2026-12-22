@@ -1,115 +1,115 @@
 import nativeEntry from 'libentry.so';
 import { NativeEntry, CameraState } from '../../cpp/types/libentry/index';
 import { common } from '@kit.AbilityKit';
-import { Trial, TargetBox } from './Trial';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { image } from '@kit.ImageKit';
 
 const core: NativeEntry = nativeEntry as NativeEntry;
+const resources: string[] = ['find_models.tsv', 'coco.labels.tsv', 'world-s.labels.tsv',
+  'world-m.labels.tsv', 'coco.ms', 'world14.ms', 'world14m.ms'];
 
-// Require spatial agreement on two different captures. A miss clears immediately.
-export function agrees(a: TargetBox, b: TargetBox): boolean {
-  const w = Math.min(a.w,b.w), h = Math.min(a.h,b.h);
-  return Math.abs(a.x-b.x) <= Math.min(0.14,0.6*w) &&
-    Math.abs(a.y-b.y) <= Math.min(0.14,0.6*h) &&
-    Math.max(a.w,b.w) <= 2*w && Math.max(a.h,b.h) <= 2*h;
+async function deployModels(ctx: common.UIAbilityContext): Promise<string> {
+  const directory = ctx.filesDir + '/find-models-v1';
+  if (!fs.accessSync(directory)) fs.mkdirSync(directory);
+  for (const name of resources) {
+    const raw = await ctx.resourceManager.getRawFileContent('models/' + name);
+    const path = directory + '/' + name;
+    if (fs.accessSync(path) && fs.statSync(path).size === raw.byteLength) continue;
+    const temporary = path + '.part';
+    const file = fs.openSync(temporary, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+    try {
+      let offset = 0;
+      while (offset < raw.byteLength) {
+        const count = Math.min(65536, raw.byteLength - offset);
+        const chunk = raw.buffer.slice(raw.byteOffset + offset, raw.byteOffset + offset + count);
+        const written: number = await fs.write(file.fd, chunk);
+        if (written <= 0 || written > count) throw new Error('寻物模型写入不完整');
+        offset += written;
+      }
+    } finally {
+      fs.closeSync(file);
+    }
+    fs.renameSync(temporary, path);
+  }
+  return directory;
 }
 
 export class FindSession {
-  private trial: Trial | undefined = undefined;
   private target: string = '';
   private epoch: number = -1;
-  private previous: TargetBox | undefined = undefined;
-  private count: number = 0;
-  private last: number = 0;
+  private generation: number = 0;
   private busy: boolean = false;
+  private near: boolean = false;
+  private directory: string = '';
   private notify: (s: string) => void;
   private clearDots: () => void;
-  private near: boolean = false;
 
   constructor(notify: (s: string) => void, clearDots: () => void) {
     this.notify = notify;
     this.clearDots = clearDots;
   }
 
-  private clear(): void {
-    this.previous = undefined;
+  stop(): void {
+    if (!this.target) return;
+    this.generation++;
+    this.target = '';
+    core.findReset();
     if (this.near) this.clearDots();
     this.near = false;
-  }
-
-  stop(): void {
-    if (this.trial) {
-      this.trial.cancelled = true;
-      this.trial = undefined;
-      core.findReset();
-      core.streamRelease();
-    }
-    this.clear();
-    this.target = '';
-    this.last = 0;
-    this.count = 0;
   }
 
   running(): boolean { return this.busy; }
 
   poll(ctx: common.UIAbilityContext, target: string, camera: CameraState): void {
-    if (!target || target !== this.target || this.epoch !== camera.previewEpoch) this.stop();
+    if (target !== this.target || this.epoch !== camera.previewEpoch) this.stop();
     if (!target) return;
     if (!camera.receiving || camera.lastFrameAgeMs < 0 || camera.lastFrameAgeMs > 900) {
       this.stop();
       this.notify('等待 CS30 深度和彩色流');
       return;
     }
-    if (this.last > 0 && Date.now()-this.last > 1800) {
-      this.clear();
-      core.findReset();
-      this.last = 0;
-      this.notify('等待新的彩色帧，已清除旧目标');
-    }
     if (this.busy) return;
-    if (!this.trial) {
-      this.trial = new Trial(ctx);
-      this.trial.streaming = true;
-      this.target = target;
-      this.epoch = camera.previewEpoch;
-      this.notify('等待同步彩色和深度帧');
-    }
-    const frame = core.findTake();
+    this.target = target;
+    this.epoch = camera.previewEpoch;
+    const frame: ArrayBuffer | undefined = core.findTake();
     if (!frame) return;
     this.busy = true;
-    this.step(this.trial,frame).catch((e: Error) => {
-      this.notify('连续寻物异常：'+e.message);
+    this.step(ctx, frame, this.generation).catch((error: Error) => {
+      this.notify('连续寻物异常：' + error.message);
     });
   }
 
-  private async step(trial: Trial, frame: ArrayBuffer): Promise<void> {
-    const start = Date.now();
+  private async step(ctx: common.UIAbilityContext, frame: ArrayBuffer, generation: number): Promise<void> {
     try {
-      const result = await trial.snapshot(frame,this.target,false);
-      if (trial !== this.trial) return;
-      if (!trial.metrics.length) throw new Error(result);
-      const b = trial.box;
-      const prior = this.previous;
-      const confirmed = b !== undefined && prior !== undefined && agrees(prior,b);
-      const rect = confirmed && b ? b : new TargetBox();
-      const range = core.findFinish(rect.x,rect.y,rect.w,rect.h,trial.width,trial.height);
-      this.last = Date.now();
-      if (range === '已失效' || range === '已超时' || range === '彩色尺寸不匹配') {
-        this.clear();
-        this.notify(range+'，等待新帧');
-        return;
+      if (!this.directory) this.directory = await deployModels(ctx);
+      if (generation !== this.generation) return;
+      const source = image.createImageSource(frame);
+      try {
+        const map = await source.createPixelMap({ desiredPixelFormat: image.PixelMapFormat.RGBA_8888 });
+        try {
+          const info = await map.getImageInfo();
+          const width = info.size.width;
+          const height = info.size.height;
+          const pixels = new ArrayBuffer(width * height * 4);
+          await map.readPixelsToBuffer(pixels);
+          if (generation !== this.generation) return;
+          const result: string = await core.findProcess(pixels, width, height, this.directory);
+          if (generation !== this.generation) return;
+          const near = result.includes('近距点位');
+          if (this.near && !near) this.clearDots();
+          this.near = near;
+          this.notify(result);
+        } finally {
+          await map.release();
+        }
+      } finally {
+        await source.release();
       }
-      const near = range.includes('近距点位');
-      if (this.near && !near) this.clearDots();
-      this.near = near;
-      this.previous = b;
-      this.count++;
-      const label = !b ? result : (confirmed ? result+' · '+range : '候选待下一帧确认');
-      this.notify('第 '+this.count+' 帧 · '+label+'\n本次 '+(this.last-start)+' ms · '+trial.metrics.join('\n'));
-    } catch (e) {
-      if (this.trial === trial) {
+    } catch (error) {
+      if (generation === this.generation) {
         this.stop();
         core.submitText('不找了');
-        this.notify('连续寻物停止：'+(e as Error).message);
+        this.notify('连续寻物停止：' + String(error));
       }
     } finally {
       this.busy = false;

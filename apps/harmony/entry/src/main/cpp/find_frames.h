@@ -7,6 +7,7 @@ namespace lingtouch::finding {
 struct Frames {
   std::mutex mutex;
   bool requested=false;
+  uint64_t generation=0;
   std::shared_ptr<const FrameBundle> pending,active;
   std::string target;
   GroundEstimate ground;
@@ -19,6 +20,7 @@ struct Frames {
   }
   void clear(){
     std::lock_guard<std::mutex> l(mutex);
+    ++generation;
     pending.reset();active.reset();requested=false;
   }
 };
